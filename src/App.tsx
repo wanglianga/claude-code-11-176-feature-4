@@ -24,6 +24,8 @@ import {
   zoomAt,
 } from './geo';
 import { metrics } from './metrics';
+import RealtimeView from './realtime/RealtimeView';
+import { realtime } from './realtime/engine';
 
 const BOTH: LayerVis = { base: true, pipes: true };
 const DETAIL_DEFAULT_SCALE = 1.2;
@@ -63,6 +65,8 @@ interface AtlasApi {
   clearTileCache: () => void;
   /** 设置 cache-bust 令牌，强制后续瓦片走网络（绕过浏览器内存缓存） */
   setCacheBust: (token: string) => void;
+  /** 实时标记视图：20k 合成更新回放、双路径平移与计时演练 API */
+  realtime: typeof realtime;
 }
 
 declare global {
@@ -100,6 +104,8 @@ export default function App() {
 
 function Atlas({ manifest, store }: { manifest: Manifest; store: TileStore }) {
   const first = manifest.drawings[0];
+  // 视图模式：atlas=原双窗图册（既有演练口径）；realtime=实时标记视图（五批合成更新）
+  const [viewMode, setViewMode] = useState<'atlas' | 'realtime'>('atlas');
   const [overviewDrawingId, setOverviewDrawingId] = useState(first.id);
   const [overviewCam, setOverviewCam] = useState<Camera>(() => initialCamera(manifest));
   const [overviewLayers, setOverviewLayers] = useState<LayerVis>(BOTH);
@@ -358,6 +364,7 @@ function Atlas({ manifest, store }: { manifest: Manifest; store: TileStore }) {
       },
       clearTileCache: () => store.clearCache(),
       setCacheBust: (token: string) => store.setCacheBust(token),
+      realtime,
     };
   });
 
@@ -368,16 +375,31 @@ function Atlas({ manifest, store }: { manifest: Manifest; store: TileStore }) {
   const crossMismatch = !!anchor && anchor.drawingId !== overviewDrawingId;
   const handleFit = () => setOverviewCam(fitToView(manifest, overviewSize.w, overviewSize.h));
 
+  const toolbar = (
+    <Toolbar
+      manifest={manifest}
+      overviewDrawingId={overviewDrawingId}
+      onSwitch={switchDrawing}
+      overviewLayers={overviewLayers}
+      onOverviewLayers={setOverviewLayers}
+      fit={handleFit}
+      viewMode={viewMode}
+      onViewMode={setViewMode}
+    />
+  );
+
+  if (viewMode === 'realtime') {
+    return (
+      <div className="app">
+        {toolbar}
+        <RealtimeView store={store} />
+      </div>
+    );
+  }
+
   return (
     <div className="app">
-      <Toolbar
-        manifest={manifest}
-        overviewDrawingId={overviewDrawingId}
-        onSwitch={switchDrawing}
-        overviewLayers={overviewLayers}
-        onOverviewLayers={setOverviewLayers}
-        fit={handleFit}
-      />
+      {toolbar}
       <div className="body">
         <div className="overview-col">
           <div className="panel-head">
@@ -514,25 +536,50 @@ function Toolbar(props: {
   overviewLayers: LayerVis;
   onOverviewLayers: (l: LayerVis) => void;
   fit: () => void;
+  viewMode: 'atlas' | 'realtime';
+  onViewMode: (m: 'atlas' | 'realtime') => void;
 }) {
-  const { manifest, overviewDrawingId, onSwitch, overviewLayers, onOverviewLayers, fit } = props;
+  const { manifest, overviewDrawingId, onSwitch, overviewLayers, onOverviewLayers, fit, viewMode, onViewMode } = props;
   return (
     <div className="toolbar">
-      <h1>泵站管网双窗图册</h1>
-      <div className="group">
-        {manifest.drawings.map((d) => (
-          <button
-            key={d.id}
-            data-testid={`switch-${d.id}`}
-            className={d.id === overviewDrawingId ? 'active' : ''}
-            onClick={() => onSwitch(d.id)}
-          >{d.title}</button>
-        ))}
+      <h1>泵站管网图册</h1>
+      <div className="mode-switch" role="tablist" aria-label="视图模式">
+        <button
+          role="tab"
+          data-testid="mode-atlas"
+          className={viewMode === 'atlas' ? 'active' : ''}
+          aria-selected={viewMode === 'atlas'}
+          onClick={() => onViewMode('atlas')}
+        >双窗图册</button>
+        <button
+          role="tab"
+          data-testid="mode-realtime"
+          className={viewMode === 'realtime' ? 'active' : ''}
+          aria-selected={viewMode === 'realtime'}
+          onClick={() => onViewMode('realtime')}
+        >实时标记</button>
       </div>
       <div className="sep" />
-      <LayerToggle layers={overviewLayers} onChange={onOverviewLayers} />
-      <button onClick={fit}>全图</button>
-      <span className="muted">滚轮缩放 · 拖拽平移 · 点击阀位送局部窗</span>
+      {viewMode === 'atlas' ? (
+        <>
+          <div className="group">
+            {manifest.drawings.map((d) => (
+              <button
+                key={d.id}
+                data-testid={`switch-${d.id}`}
+                className={d.id === overviewDrawingId ? 'active' : ''}
+                onClick={() => onSwitch(d.id)}
+              >{d.title}</button>
+            ))}
+          </div>
+          <div className="sep" />
+          <LayerToggle layers={overviewLayers} onChange={onOverviewLayers} />
+          <button onClick={fit}>全图</button>
+          <span className="muted">滚轮缩放 · 拖拽平移 · 点击阀位送局部窗</span>
+        </>
+      ) : (
+        <span className="muted">五批 20000 条合成更新回放 · 两条路径同时连续平移 · 点击彩色标记查看详情 / 撤销回查</span>
+      )}
     </div>
   );
 }

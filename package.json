@@ -3,13 +3,14 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "泵站班组双窗图册：总览连续缩放平移 + 可固定/换层局部窗",
+  "description": "泵站班组图册：双窗瓦片图册（固定/跟随局部窗）+ 实时标记视图（5批2万条合成更新回放与双路径演练）",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 8080",
     "generate": "python3 scripts/generate_drawings.py",
-    "drill": "node tests/run-drill.mjs"
+    "drill": "node tests/run-drill.mjs",
+    "drill:realtime": "node tests/run-realtime-drill.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
